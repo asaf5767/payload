@@ -1046,14 +1046,25 @@ export const select: SelectFieldValidation = (
 export type RadioFieldValidation = Validate<unknown, unknown, unknown, RadioField>
 
 export const radio: RadioFieldValidation = (value, { options, req: { t }, required }) => {
-  if (value) {
-    const valueMatchesOption = options.some(
-      (option) => option === value || (typeof option !== 'string' && option.value === value),
-    )
-    return valueMatchesOption || t('validation:invalidSelection')
+  // Empty string is not a missing value. `if (value)` skipped option checks for '',
+  // so an optional radio stored a value that is not one of its options.
+  if (value === undefined || value === null) {
+    return required ? t('validation:required') : true
   }
 
-  return required ? t('validation:required') : true
+  const valueMatchesOption = options.some(
+    (option) => option === value || (typeof option !== 'string' && option.value === value),
+  )
+
+  if (valueMatchesOption) {
+    return true
+  }
+
+  if (required && value === '') {
+    return t('validation:required')
+  }
+
+  return t('validation:invalidSelection')
 }
 
 export type PointFieldValidation = Validate<
