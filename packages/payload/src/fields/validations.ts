@@ -3,7 +3,6 @@ import type { TFunction } from '@payloadcms/translations'
 import { validateJSONSchema } from '#validateJSONSchema'
 
 import type { RichTextAdapter } from '../admin/types.js'
-import type { CollectionSlug } from '../index.js'
 import type { Where } from '../types/index.js'
 import type {
   ArrayField,
@@ -623,13 +622,12 @@ const validateFilterOptions: Validate<
       [collection: string]: (number | string)[]
     } = {}
 
-    const falseCollections: CollectionSlug[] = []
     const collections = !Array.isArray(relationTo) ? [relationTo] : relationTo
     const values = Array.isArray(value) ? value : [value]
 
     for (const collection of collections) {
       try {
-        let optionFilter =
+        const optionFilter =
           typeof filterOptions === 'function'
             ? await filterOptions({
                 id: id!,
@@ -642,13 +640,18 @@ const validateFilterOptions: Validate<
               })
             : filterOptions
 
-        if (optionFilter === true) {
-          optionFilter = null
+        if (optionFilter === false) {
+          options[collection] = []
+          continue
         }
 
         const valueIDs: (number | string)[] = []
 
         values.forEach((val) => {
+          if (Array.isArray(relationTo) && val?.relationTo !== collection) {
+            return
+          }
+
           if (typeof val === 'object') {
             if (val?.value) {
               valueIDs.push(val.value)
@@ -670,13 +673,8 @@ const validateFilterOptions: Validate<
             and: [{ id: { in: valueIDs } }],
           }
 
-          // @ts-expect-error - I don't understand why optionFilter is inferred as `false | Where | null` instead of `boolean | Where | null`
-          if (optionFilter && optionFilter !== true) {
+          if (typeof optionFilter === 'object' && optionFilter) {
             findWhere.and?.push(optionFilter)
-          }
-
-          if (optionFilter === false) {
-            falseCollections.push(collection)
           }
 
           const result = await req.payloadDataLoader.find({
@@ -723,10 +721,6 @@ const validateFilterOptions: Validate<
       if (Array.isArray(relationTo) && typeof val === 'object' && val?.relationTo) {
         collection = val.relationTo
         requestedID = val.value
-      }
-
-      if (falseCollections.find((slug) => relationTo === slug)) {
-        return true
       }
 
       if (!options[collection!]) {
@@ -1022,14 +1016,25 @@ export const select: SelectFieldValidation = async (
 export type RadioFieldValidation = Validate<unknown, unknown, unknown, RadioField>
 
 export const radio: RadioFieldValidation = (value, { options, req: { t }, required }) => {
-  if (value) {
-    const valueMatchesOption = options.some(
-      (option) => option === value || (typeof option !== 'string' && option.value === value),
-    )
-    return valueMatchesOption || t('validation:invalidSelection')
+  // Empty string is not a missing value. `if (value)` skipped option checks for '',
+  // so an optional radio stored a value that is not one of its options.
+  if (value === undefined || value === null) {
+    return required ? t('validation:required') : true
   }
 
-  return required ? t('validation:required') : true
+  const valueMatchesOption = options.some(
+    (option) => option === value || (typeof option !== 'string' && option.value === value),
+  )
+
+  if (valueMatchesOption) {
+    return true
+  }
+
+  if (required && value === '') {
+    return t('validation:required')
+  }
+
+  return t('validation:invalidSelection')
 }
 
 export type PointFieldValidation = Validate<
