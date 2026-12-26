@@ -13,6 +13,7 @@ import type { Block, Field, TabAsField } from '../../config/types.js'
 import { MissingEditorProp, ValidationError } from '../../../errors/index.js'
 import { fieldAffectsData, tabHasName, valueIsValueWithRelation } from '../../config/types.js'
 import { getFieldPaths } from '../../getFieldPaths.js'
+import { getExistingBlockRowDoc } from '../beforeChange/getExistingBlockRowDoc.js'
 import { getExistingRowDoc } from '../beforeChange/getExistingRowDoc.js'
 import { getFallbackValue } from './getFallbackValue.js'
 import { stripNullRows } from './stripNullRows.js'
@@ -31,6 +32,7 @@ type Args<T> = {
    */
   doc: T
   docForHooks?: T
+  draft: boolean | undefined
   field: Field | TabAsField
   fieldIndex: number
   global: null | SanitizedGlobalConfig
@@ -66,6 +68,7 @@ export const promise = async <T>({
   data,
   doc,
   docForHooks,
+  draft,
   field,
   fieldIndex,
   global,
@@ -143,7 +146,13 @@ export const promise = async <T>({
         if (typeof siblingData[field.name] === 'string') {
           const value = siblingData[field.name] as string
           const trimmed = value.trim()
-          siblingData[field.name] = trimmed.length === 0 ? null : parseFloat(trimmed)
+
+          if (trimmed.length === 0) {
+            siblingData[field.name] = null
+          } else if (isCompleteNumericString(trimmed)) {
+            // parseFloat stops at the first invalid character, so '12abc' became 12.
+            siblingData[field.name] = parseFloat(trimmed)
+          }
         }
 
         break
@@ -304,6 +313,7 @@ export const promise = async <T>({
           collection,
           context,
           data: data as Partial<T>,
+          draft,
           field,
           global,
           indexPath: indexPathSegments,
@@ -399,6 +409,7 @@ export const promise = async <T>({
               context,
               data,
               doc,
+              draft,
               fields: field.fields,
               global,
               onFieldAccess,
@@ -434,7 +445,10 @@ export const promise = async <T>({
         const promises: Promise<void>[] = []
 
         filteredRows.forEach((row, rowIndex) => {
-          const rowSiblingDoc = getExistingRowDoc(row, siblingDoc[field.name])
+          const rowSiblingDoc = getExistingBlockRowDoc({
+            existingRows: siblingDoc[field.name],
+            incomingRow: row,
+          })
           const blockTypeToMatch = row.blockType || rowSiblingDoc.blockType
 
           const fieldBlock = field.blocks.find((fieldBlock) =>
@@ -475,6 +489,7 @@ export const promise = async <T>({
                 context,
                 data,
                 doc,
+                draft,
                 fields: block.fields,
                 global,
                 onFieldAccess,
@@ -507,6 +522,7 @@ export const promise = async <T>({
         context,
         data,
         doc,
+        draft,
         fields: field.fields,
         global,
         onFieldAccess,
@@ -550,6 +566,7 @@ export const promise = async <T>({
         context,
         data,
         doc,
+        draft,
         fields: field.fields,
         global,
         onFieldAccess,
@@ -584,6 +601,7 @@ export const promise = async <T>({
             collection,
             context,
             data: data as Partial<T>,
+            draft,
             field,
             global,
             indexPath: indexPathSegments,
@@ -637,6 +655,7 @@ export const promise = async <T>({
         context,
         data,
         doc,
+        draft,
         fields: field.fields,
         global,
         onFieldAccess,
@@ -662,6 +681,7 @@ export const promise = async <T>({
         context,
         data,
         doc,
+        draft,
         fields: field.tabs.map((tab) => ({ ...tab, type: 'tab' })),
         global,
         onFieldAccess,
@@ -684,3 +704,10 @@ export const promise = async <T>({
     }
   }
 }
+
+/**
+ * True when the whole string is a number `parseFloat` can read.
+ * `parseFloat('12abc')` returns 12, which would otherwise store a truncated value.
+ */
+const isCompleteNumericString = (value: string): boolean =>
+  /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[e][+-]?\d+)?$/i.test(value) || /^[+-]?Infinity$/.test(value)
