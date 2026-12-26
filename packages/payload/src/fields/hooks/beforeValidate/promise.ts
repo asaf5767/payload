@@ -140,7 +140,13 @@ export const promise = async <T>({
         if (typeof siblingData[field.name] === 'string') {
           const value = siblingData[field.name] as string
           const trimmed = value.trim()
-          siblingData[field.name] = trimmed.length === 0 ? null : parseFloat(trimmed)
+
+          if (trimmed.length === 0) {
+            siblingData[field.name] = null
+          } else if (isCompleteNumericString(trimmed)) {
+            // parseFloat stops at the first invalid character, so '12abc' became 12.
+            siblingData[field.name] = parseFloat(trimmed)
+          }
         }
 
         break
@@ -645,3 +651,10 @@ export const promise = async <T>({
     }
   }
 }
+
+/**
+ * True when the whole string is a number `parseFloat` can read.
+ * `parseFloat('12abc')` returns 12, which would otherwise store a truncated value.
+ */
+const isCompleteNumericString = (value: string): boolean =>
+  /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || /^[+-]?Infinity$/.test(value)
